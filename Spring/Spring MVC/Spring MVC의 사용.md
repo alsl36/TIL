@@ -584,3 +584,233 @@ public class MvcMemberSaveServlet extends HttpServlet {
 > 참고 : @WebServlet 어노테이션을 붙인 class는 누가 언제 생성할까?
 > </br>
 > @WebServlet을 붙여주면 서블릿 컨테이너(Tomcat)이 생성하고 관리하는데, 서버가 처음 실행될 때 Tomcat이 @WebServlet 어노테이션이 붙은 모든 클래스를 스캔해서 url과 매핑해놓음. 그 이후에 해당 url로 요청이 들어오면 매핑된 class를 생성하고 init()을 한 번 호출함. 이후 요청부터는 이미 만들어둔 객체의 service()만 호출함. server가 종료 시 destroy()를 호출하여 해당 객체가 사라짐. 이를 servlet의 생명주기라고 함. 기본적으로 Tomcat은 @WebServlet을 scan 하지만, Spring에 내장되어 있는 내장 Tomcat은 자동으로 scan하지 않기 때문에 메인 클래스에 @ServletComponentScan이라는 어노테이션을 붙여 scan하도록 한 것. 또 중요한 것은 이 모든 servlet은 싱글톤 패턴으로 관리된다는 것
+
+
+## MVC 프레임워크 만들기
+> MVC 패턴에서 언급된 불필요한 반복의 문제점들을 FrontController를 도입하면 해결할 수 있는데, 이를 FrontController Pattern 이라고 함. 기존의 MVC 패턴은 url 마다 각각의 Controller를 직접 매핑하여 해당 Controller에서 비즈니스 로직 처리 및 view로 연결을 해주는 방식이었다면, FrontController 패턴은 FrontController 라는 하나의 Controller를 먼저 거쳐서 해당 Controller가 URL에 적합한 Controller에 매핑해주는 방식
+
+### FrontController 도입 - V1
+> 기본적으로 모든 요청들이 FrontController를 거쳐서 적절한 Controller에 도달하도록 매핑해주는 역할의 FrontController를 도입해보자
+
+<img src="../../images/Spring%20MVC/Spring%20MVC의%20사용/img5.png">
+
+``` java
+@WebServlet(name = "frontControllerServletV1", urlPatterns = "/front-controller/v1/*")
+public class FrontControllerServletV1 extends HttpServlet {
+
+    private Map<String, ControllerV1> controllerMap = new HashMap<>();
+
+    public FrontControllerServletV1() {
+        controllerMap.put("/front-controller/v1/members/new-form", new MemberFormControllerV1());
+        controllerMap.put("/front-controller/v1/members/save", new MemberSaveControllerV1());
+        controllerMap.put("/front-controller/v1/members", new MemberListControllerV1());
+    }
+
+    @Override
+    protected void service(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
+        String requestURI = request.getRequestURI();
+
+        ControllerV1 controller = controllerMap.get(requestURI);
+        if (controller == null) {
+            response.setStatus(HttpServletResponse.SC_NOT_FOUND);
+            return;
+        }
+
+        controller.process(request, response);
+    }
+}
+```
+HashMap으로 URL 정보들과 적절한 Controller가 매핑된 Map을 만들어 놓고, 들어온 request의 URL 정보를 확인하여 매핑해주고, 해당 Controller의 process 메서드를 호출함. 
+
+``` java
+public class MemberListControllerV1 implements ControllerV1 {
+
+    MemberRepository memberRepository = MemberRepository.getInstance();
+
+    @Override
+    public void process(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
+
+        List<Member> members = memberRepository.findAll();
+
+        request.setAttribute("members", members);
+
+        String viewPath = "/WEB-INF/views/members.jsp";
+        RequestDispatcher dispatcher = request.getRequestDispatcher(viewPath);
+        dispatcher.forward(request, response);
+
+    }
+}
+```
+각각의 Controller는 이런 모습을 가지는데, process라는 메서드 안에서 필요한 비즈니스 로직을 실행하고, 적절한 view의 JSP로 forward 시켜줌
+
+> 참고 : client의 모든 request가 우선 FrontController에 도달하도록 하는 방법은 urlPattern 필드에 * 를 작성하는 것. *는 모든 url을 의미함
+
+
+### View 분리 - V2
+> V1 방식의 경우 FrontController를 도입하긴 했지만 JSP로 forward 하는 과정에서 반복되는 코드가 역시 발생한다는 문제점이 생김. 그래서 이번에는 비즈니스 로직을 처리하는 Controller에서 직접 View를 랜더링 해주는 것이 아니라, View를 랜더링 해주는 부분만 따로 모듈화를 하여 반복을 줄일 수 있음
+
+<img src="../../images/Spring%20MVC/Spring%20MVC의%20사용/img6.png">
+
+<FrontController 코드>
+```java
+@WebServlet(name = "frontControllerServletV2", urlPatterns = "/front-controller/v2/*")
+public class FrontControllerServletV2 extends HttpServlet {
+
+    private Map<String, ControllerV2> controllerMap = new HashMap<>();
+
+    public FrontControllerServletV2() {
+        controllerMap.put("/front-controller/v2/members/new-form", new MemberFormControllerV2());
+        controllerMap.put("/front-controller/v2/members/save", new MemberSaveControllerV2());
+        controllerMap.put("/front-controller/v2/members", new MemberListControllerV2());
+    }
+
+    @Override
+    protected void service(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
+        String requestURI = request.getRequestURI();
+        ControllerV2 controller = controllerMap.get(requestURI);
+        if (controller == null) {
+            response.setStatus(HttpServletResponse.SC_NOT_FOUND);
+            return;
+        }
+        MyView view = controller.process(request, response);
+        view.render(request, response);
+
+    }
+}
+```
+
+<Controller 코드>
+```java
+public class MemberListControllerV2 implements ControllerV2 {
+
+    private MemberRepository memberRepository = MemberRepository.getInstance();
+
+    @Override
+    public MyView process(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
+        List<Member> members = memberRepository.findAll();
+        request.setAttribute("members", members);
+        return new MyView("/WEB-INF/views/members.jsp");
+    }
+
+}
+```
+
+각각의 Controller는 적절한 ViewPath를 가진 View 객체를 반환만 해줌. 그럼 이 View객체를 FrontController에서 받아서 render메서드를 호출하여 해당 JSP로 forward 시켜줌
+
+<View 코드>
+```java
+public class MyView  {
+    private String viewPath;
+
+    public MyView(String viewPath) {
+        this.viewPath = viewPath;
+    }
+
+    public void render(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
+        RequestDispatcher dispatcher = request.getRequestDispatcher(viewPath);
+        dispatcher.forward(request, response);
+    }
+}
+```
+
+### Model 추가 - V3
+> V2에서 각각의 Controller를 보면 굳이 request 와 response 객체를 파라미터로 넘겨주지 않아도 되는 것 같음. 그래서 V3에서는 Controller에 request 와 response 객체를 넘겨주지 않음으로써 Controller가 서블릿 기술로부터 독립적으로 만들어 단순하고 테스트가 용이하도록 할 수 있음
+
+> 기존에는 request.setAttribute() 메서드를 Model로써 이용해왔는데, 이제는 request 객체를 Controller에 넘겨주지 않으므로 별도의 Model 역할을 할 객체가 필요함. 또한, 기존에는 viewPath를 작성할 때 물리경로를 모두 작성하다 보니 겹치는 경로를 계속 반복하는 현상이 발생했음. 이를 해결하기 위해 viewResolver를 도입하여 논리주소만 넘겨주어도 viewResolver가 물리주소를 반환하도록 설계함
+
+<img src="../../images/Spring%20MVC/Spring%20MVC의%20사용/img7.png">
+
+<FrontController 코드>
+```java
+public class FrontControllerServletV3 extends HttpServlet {
+
+    private Map<String, ControllerV3> controllerMap = new HashMap<>();
+
+    private FrontControllerServletV3() {
+        controllerMap.put("/front-controller/v3/members/new-form", new MemberFormControllerV3());
+        controllerMap.put("/front-controller/v3/members/save", new MemberSaveControllerV3());
+        controllerMap.put("/front-controller/v3/members", new MemberListControllerV3());
+    }
+
+    @Override
+    protected void service(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
+
+        String requestURI = request.getRequestURI();
+        ControllerV3 controller = controllerMap.get(requestURI);
+        if (controller == null) {
+            response.setStatus(HttpServletResponse.SC_NOT_FOUND);
+        }
+
+        Map<String, String> paramMap = createParamMap(request);
+
+        ModelView mv = controller.process(paramMap);
+        String viewName = mv.getViewName();
+
+        MyView view = viewResolver(viewName);
+        view.render(mv.getModel(), request, response);
+
+
+    }
+
+    private MyView viewResolver(String viewName) {
+        return new MyView("/WEB-INF/views/" + viewName + ".jsp");
+    }
+
+    private Map<String, String> createParamMap(HttpServletRequest request) {
+        Map<String, String> paramMap = new HashMap<>();
+        request.getParameterNames().asIterator()
+                .forEachRemaining(paramName -> paramMap.put(paramName, request.getParameter(paramName)));
+        return paramMap;
+    }
+}
+```
+- 각각의 Controller에 request 객체를 넘겨주는 것이 아니라 별도의 paramMap이라는 Map 변수를 만들어 해당 Map 변수 안에 parameter 정보들을 포함한 후 controller에 넘겨줌
+- 각각의 Controller는 view의 논리주소와 view에 전달해 줄 parameter가 담긴 Model 객체를 반환함
+- viewResolver라는 메서드는 논리주소를 물리주소로 변환 후 MyView 객체를 반환함
+- 이렇게 최종적으로 반환된 myView 객체의 render 메서드를 호출하여 View 파일을 렌더링 함. 이 때, JSP는 항상 request 객체 내의 Attribute를 통해서만 작동하므로, 각각의 Controller에서 넘겨준 Model 객체 내에 들어있는 parameter 정보들을 request의 Attribute 안에 다시 넣어주어야 함
+
+<Controller 코드>
+```java
+public class MemberSaveControllerV3 implements ControllerV3 {
+
+    private MemberRepository memberRepository = MemberRepository.getInstance();
+
+    @Override
+    public ModelView process(Map<String, String> paramMap) {
+
+        String username = paramMap.get("username");
+        int age = Integer.parseInt(paramMap.get("age"));
+
+        Member member = new Member(username, age);
+        memberRepository.save(member);
+
+        ModelView mv = new ModelView("save-result");
+        mv.getModel().put("member", member);
+        return mv;
+    }
+}
+```
+- Controller는 request, response 객체 없이 FrontController로부터 전달받은 별도의 paramMap 변수만 이용하여 비즈니스 로직을 처리하고, viewPath의 논리주소와 View에 전달할 파라미터 정보들을 Model 객체에 넣어서 해당 Model 객체를 반환함
+
+<MyView 코드>
+```java
+public class MyView  {
+    private String viewPath;
+
+    public MyView(String viewPath) {
+        this.viewPath = viewPath;
+    }
+
+    public void render(Map<String, Object> model, HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
+        modelToRequestAttribute(model, request);
+        RequestDispatcher dispatcher = request.getRequestDispatcher(viewPath);
+        dispatcher.forward(request, response);
+    }
+
+    private void modelToRequestAttribute(Map<String, Object> model, HttpServletRequest request) {
+        model.forEach((key, value) -> request.setAttribute(key, value));
+    }
+}
+```
+- 기존 MyView 코드와 달리 이제는 MyView 객체 안에서 Model 객체로 전달 된 파라미터들을 다시 request 객체의 Attribute에 변환해서 넣어줘야 됨. 이를 modelToRequestAttribute 메서드에서 실행함
+- 그리고 전달받은 viewPath 경로에 있는 JSP 파일을 forward하여 View 파일을 렌더링 해줌
