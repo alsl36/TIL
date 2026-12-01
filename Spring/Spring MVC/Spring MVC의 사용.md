@@ -579,3 +579,8 @@ public class MvcMemberSaveServlet extends HttpServlet {
 > MVC Pattern을 적용한 덕분에 Controller의 역할과 View를 렌더링 하는 역할을 명확하게 구분했음. 하지만 Controller는 딱봐도 중복이 많고, 필요하지 않는 코드들도 많이 보임. 예를들어, dispatcher에서 forward 메서드를 호출하는 부분이나, ViewPath 변수에 담긴 경로도 계속해서 반복됨. <mark>이러한 반복 때문에 viewpath 변수의 경로가 변경되는 등의 변화를 공통처리하기 어려워지는 한계 발생</mark>
 
 > 이를 해결하는 방법이 Controller를 호출하기 전에 공통 기능들을 먼저 처리하는 소위 수문장 역할을 하는 기능이 필요함. Front Controller Pattern을 도입하여 공통 기능들을 먼저 처리한 이후에 Controller를 호출하여 문제 해결 가능
+
+
+> 참고 : @WebServlet 어노테이션을 붙인 class는 누가 언제 생성할까?
+> </br>
+> @WebServlet을 붙여주면 서블릿 컨테이너(Tomcat)이 생성하고 관리하는데, 서버가 처음 실행될 때 Tomcat이 @WebServlet 어노테이션이 붙은 모든 클래스를 스캔해서 url과 매핑해놓음. 그 이후에 해당 url로 요청이 들어오면 매핑된 class를 생성하고 init()을 한 번 호출함. 이후 요청부터는 이미 만들어둔 객체의 service()만 호출함. server가 종료 시 destroy()를 호출하여 해당 객체가 사라짐. 이를 servlet의 생명주기라고 함. 기본적으로 Tomcat은 @WebServlet을 scan 하지만, Spring에 내장되어 있는 내장 Tomcat은 자동으로 scan하지 않기 때문에 메인 클래스에 @ServletComponentScan이라는 어노테이션을 붙여 scan하도록 한 것. 또 중요한 것은 이 모든 servlet은 싱글톤 패턴으로 관리된다는 것
