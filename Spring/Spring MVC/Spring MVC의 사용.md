@@ -814,3 +814,52 @@ public class MyView  {
 ```
 - 기존 MyView 코드와 달리 이제는 MyView 객체 안에서 Model 객체로 전달 된 파라미터들을 다시 request 객체의 Attribute에 변환해서 넣어줘야 됨. 이를 modelToRequestAttribute 메서드에서 실행함
 - 그리고 전달받은 viewPath 경로에 있는 JSP 파일을 forward하여 View 파일을 렌더링 해줌
+
+### 단순하고 실용적인 컨트롤러 - V4
+> Controller가 FrontController에게 model과 viewPath를 반환할 때 modelView라는 새로운 객체를 생성해서 그 안에 넣어서 전달하는 것보다, FrontController가 하나의 model 객체를 파라미터로 전달해주면 그 안에 put 함수를 통해 데이터들을 넣어주고, return해주는 값은 viewPath인 문자열 하나면 충분함
+
+<FrontController 코드>
+```java
+@Override
+    protected void service(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
+
+        String requestURI = request.getRequestURI();
+
+        ControllerV4 controller = controllerMap.get(requestURI);
+        if (controller == null) {
+            response.setStatus(HttpServletResponse.SC_NOT_FOUND);
+            return;
+        }
+
+        Map<String, String> paramMap = createParamMap(request);
+        Map<String, Object> model = new HashMap<>();
+
+        String viewName = controller.process(paramMap, model);
+
+        MyView view = viewResolver(viewName);
+
+        view.render(model, request, response);
+        
+    }
+```
+- controller의 process 메서드를 호출할 때, 기존에 만들어 둔 model 객체를 파라미터로 전달하면서 호출함
+- view의 render 메서드를 호출할 때에도, 기존에 전달하던 modelView 객체가 아닌, model 객체만 전달해주면 됨
+
+<Controller 코드>
+```java
+@Override
+    public String process(Map<String, String> paramMap, Map<String, Object> model) {
+
+        String username = paramMap.get("username");
+        int age = Integer.parseInt(paramMap.get("age"));
+
+        Member member = new Member(username, age);
+        memberRepository.save(member);
+
+        model.put("member", member);
+        return "save-result";
+    }
+```
+- JSP에 전달해야 되는 데이터들은 파라미터로 받은 model 객체에 넣어서 전달함
+- return값은 오로지 viewPath인 문자열 값만 반환함
+
