@@ -863,3 +863,240 @@ public class MyView  {
 - JSP에 전달해야 되는 데이터들은 파라미터로 받은 model 객체에 넣어서 전달함
 - return값은 오로지 viewPath인 문자열 값만 반환함
 
+### 유연한 컨트롤러 - V5
+> V3도 사용하고 싶고, V4도 사용하고 싶은 경우가 존재함. 즉, Controller를 어떤 방식으로 설계하는지는 각각의 상황에 따라 다르고 하나의 어플리케이션 안에서도 여러 타입의 Controller를 사용해야 되는 경우가 존재할 수 있음. 이러한 경우를 위해 Adapter를 만들어서, 어떤 Controller를 사용하는 지 관계없이 Adapter를 거쳐서 Controller를 호출해줌으로써 해당 Controller를 호출할 수 있는 Adapter만 있으면 어떠한 Controller든지 다 사용할 수 있도록 해보자.
+
+<img src="../../images/Spring%20MVC/Spring%20MVC의%20사용/img8.png">
+
+<Adapter 인터페이스 코드>
+```java
+public interface MyHandlerAdapter {
+
+    boolean supports(Object handler);
+
+    ModelView handle(HttpServletRequest request, HttpServletResponse response, Object handler) throws ServletException, IOException;
+}
+```
+- supports 메서드에서는 파라미터로 전달 된 handler(Controller)가 이 Adapter에서 지원하는 handler인 지를 판별해서 boolean 타입으로 반환함
+- hadnle 메서드에서는 파라미터로 전달 된 handler를 호출해줌. 즉, Adapter에서 Controller를 호출해줌으로써 해당 Controller에서 필요로 하는 파라미터 타입이나, 절차들을 adapter가 조절해서 호출해줄 수 있음
+
+<V4HandlerAdapter 구현체 코드>
+```java
+public class ControllerV4HandlerAdapter implements MyHandlerAdapter {
+    @Override
+    public boolean supports(Object handler) {
+        return (handler instanceof ControllerV4);
+    }
+
+    @Override
+    public ModelView handle(HttpServletRequest request, HttpServletResponse response, Object handler) throws ServletException, IOException {
+        ControllerV4 controller = (ControllerV4) handler;
+
+        Map<String, String> paramMap = createParamMap(request);
+        Map<String, Object> model = new HashMap<>();
+
+        String viewName = controller.process(paramMap, model);
+
+        ModelView mv = new ModelView(viewName);
+        mv.setModel(model);
+
+        return mv;
+
+    }
+
+    private Map<String, String> createParamMap(HttpServletRequest request) {
+        Map<String, String> paramMap = new HashMap<>();
+        request.getParameterNames().asIterator()
+                .forEachRemaining((paramName) -> paramMap.put(paramName, request.getParameter(paramName)));
+        return paramMap;
+    }
+}
+```
+- supports 메서드에서는 handler가 ControllerV4 타입인 지를 검사해서 참, 거짓을 반환함. 즉, 이 adapter가 파라미터로 전달 된 handler를 호출해줄 수 있는 adapter인 지를 판단하는 것
+- handle 메서드에서는 파라미터로 전달 된 controller(handler)를 호출해 줌(정확히는 controller의 process 메서드를 호출함)
+- V4 버전의 Controller에서 필요로 하는 paramMap 이나 model 과 같은 파라미터들을 이 adapter에서 미리 만들어주고, 적절한 과정으로 V4 버전의 Controller를 호출해주고, 해당 Controller에서 반환한 값을 ModelView로 변환해서 FrontController에 넘겨줌
+- 이처럼 V4Adapter는 V4 버전의 Controller가 실행될 수 있도록 잘 만져주는 역할을 수행함
+
+<FrontController 코드>
+```java
+@WebServlet(name = "frontControllerServletV5", urlPatterns = "/front-controller/v5/*")
+public class FrontControllerServletV5 extends HttpServlet {
+
+    private final Map<String, Object> handlerMappingMap = new HashMap<>();
+    private final List<MyHandlerAdapter> handlerAdapters = new ArrayList<>();
+
+    public FrontControllerServletV5() {
+        initHandlerMappingMap();
+        initHandlerAdapters();
+    }
+
+
+    private void initHandlerMappingMap() {
+        handlerMappingMap.put("/front-controller/v5/v3/members/new-form", new MemberFormControllerV3());
+        handlerMappingMap.put("/front-controller/v5/v3/members/save", new MemberSaveControllerV3());
+        handlerMappingMap.put("/front-controller/v5/v3/members", new MemberListControllerV3());
+
+        handlerMappingMap.put("/front-controller/v5/v4/members/new-form", new MemberFormControllerV4());
+        handlerMappingMap.put("/front-controller/v5/v4/members/save", new MemberSaveControllerV4());
+        handlerMappingMap.put("/front-controller/v5/v4/members", new MemberListControllerV4());
+    }
+
+    private void initHandlerAdapters() {
+        handlerAdapters.add(new ControllerV3HandlerAdapter());
+        handlerAdapters.add(new ControllerV4HandlerAdapter());
+    }
+
+    @Override
+    protected void service(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
+
+        Object handler = getHandler(request);
+        if (handler == null) {
+            response.setStatus(HttpServletResponse.SC_NOT_FOUND);
+            return;
+        }
+
+        MyHandlerAdapter adapter = getHandlerAdapter(handler);
+
+        ModelView mv = adapter.handle(request, response, handler);
+
+        String viewName = mv.getViewName();
+        MyView view = viewResolver(viewName);
+
+        view.render(mv.getModel(), request, response);
+
+    }
+
+    private MyHandlerAdapter getHandlerAdapter(Object handler) {
+        for (MyHandlerAdapter adapter : handlerAdapters) {
+            if(adapter.supports(handler)) {
+                return adapter;
+            }
+        }
+        throw new IllegalArgumentException("handler adapter를 찾을 수 없습니다. handler=" + handler);
+    }
+
+    private Object getHandler(HttpServletRequest request) {
+        String requestURI = request.getRequestURI();
+        return handlerMappingMap.get(requestURI);
+    }
+
+    private MyView viewResolver(String viewName) {
+        return new MyView("/WEB-INF/views/" + viewName + ".jsp");
+    }
+}
+```
+- FrontControllerServletV5 생성자에서 init 메서드들을 호출함. handlerMappingMap에는 특정 URI로 request 요청이 올 때 이를 처리하는 Controller가 어떤 것인지를 매핑해놓음. handlerAdapters에는 지금까지 만들어둔 adapter들을 다 넣어놓음
+- 먼저, getHandler() 메서드에서는 URI를 가져와서 이 URI를 처리하는 Controller를 찾음
+- getHandlerAdapter() 메서드에서는 현재 URI를 처리한다고 가져온 Controller가 어떤 Adapter를 사용해야되는 지, 이 Controller에 알맞는 Adapter를 찾아서 반환해줌
+- 이렇게 찾아온 Adapter에 호출해야되는 Controller를 넣어서 handle() 메서드를 호출하면 이 Adapter가 알아서 적절히 변환해서 이 버전에 맞는 깔로 Controller를 잘 호출해주고 필요로 하는 반환값으로 변환해서 반환까지 해줌
+
+
+## Spring MVC 
+> 지금까지 여러 단계를 거쳐 구조화해 온 MVC 패턴을 편리하게 구현한 것이 결국 Spring MVC. 이 역시, 우리가 유연한 컨트롤러 V5에서 구조화 했던 구조와 동일하게 여러 Controller와 이를 지원해 줄 Adapter가 있고, FrontController가 중간에서 mapping하여 사용함
+
+### Spring MVC 전체 구조
+<img src="../../images/Spring%20MVC/Spring%20MVC의%20사용/img9.png">
+
+<직접 설계한 MVC 패턴과 Spring MVC 간의 용어 변경>
+- FrontController -> DispatcherServlet
+- handlerMappingMap -> HandlerMapping
+- MyHandlerAdapter -> HandlerAdapter
+- ModelView -> ModelAndView
+- viewResolver -> ViewResolver
+- MyView -> View
+
+> 직접 설계한 MVC 패턴에서 FrontController의 역할을 Spring MVC에서는 DispatcherServlet이 수행을 하는데, 기본적으로는 모든 경로("/")에 대해서 DispatcherServlet의 doDispatch() 메서드가 호출됨
+
+```java
+protected void doDispatch(HttpServletRequest request, HttpServletResponse
+response) throws Exception {
+HttpServletRequest processedRequest = request;
+HandlerExecutionChain mappedHandler = null;
+ModelAndView mv = null;
+// 1. 핸들러 조회
+mappedHandler = getHandler(processedRequest);
+if (mappedHandler == null) {
+noHandlerFound(processedRequest, response);
+return;
+}
+// 2. 핸들러 어댑터 조회 - 핸들러를 처리할 수 있는 어댑터
+HandlerAdapter ha = getHandlerAdapter(mappedHandler.getHandler());
+// 3. 핸들러 어댑터 실행 -> 4. 핸들러 어댑터를 통해 핸들러 실행 -> 5. ModelAndView 반환
+mv = ha.handle(processedRequest, response, mappedHandler.getHandler());
+processDispatchResult(processedRequest, response, mappedHandler, mv,
+dispatchException);
+}
+private void processDispatchResult(HttpServletRequest request,
+HttpServletResponse response, HandlerExecutionChain mappedHandler, ModelAndView
+mv, Exception exception) throws Exception {
+// 뷰 렌더링 호출
+render(mv, request, response);
+}
+protected void render(ModelAndView mv, HttpServletRequest request,
+HttpServletResponse response) throws Exception {
+View view;
+String viewName = mv.getViewName();
+// 6. 뷰 리졸버를 통해서 뷰 찾기, 7. View 반환
+view = resolveViewName(viewName, mv.getModelInternal(), locale, request);
+// 8. 뷰 렌더링
+view.render(mv.getModelInternal(), request, response);
+}
+```
+<mark>결국 DispatcherServlet에서도 FrontController와 동일하게 특정 URI에 대한 Controller를 찾고(Mapping하고), 이를 호출할 수 있는 Adapter를 찾고, Adapter를 통해 Controller를 호출하면 ModelAndView가 호출됨. ModelAndView에서는 ViewPath의 논리주소만 있으므로 ViewResolver를 통해 물리주소를 얻어내고, 최종적으로 View를 랜더링함</mark>
+
+> Spring MVC는 우리가 설계했던 V5 구조와 동일하게 유연하게 확장 가능한 구조를 가지고 있으므로, 어떤 형식의 Controller를 사용하던 Adapter만 등록을 해주면 바로 사용이 가능함
+
+### Spring MVC의 사용
+
+1. Controller를 Bean으로 등록해서 HandlerMapping에 등록하면, 해당 URI로 요청이 들어올 때 Spring의 DispatcherServlet이 이 Controller를 호출해 줌(Adapter를 통해서)
+- Controller의 class 선언 레벨에서 @Controller 애노테이션을 붙이면, 해당 애노테이션 내부에 있는 @Component 애노테이션 덕분에 자동으로 Bean 등록이 됨
+- 해당 Controller 내부의 메서드 선언 레벨에서 @RequestMapping 애노테이션을 통해 어떤 URI로 요청이 들어올 때 이 메서드를 호출할 건지를 결정함
+> Controller의 메서드가 쿼리 파라미터 등과 같은 특정 파라미터를 요구하는 경우에는 어떻게 처리할 수 있는가? 
+> </br>
+> 쿼리 파라미터 값을 그대로 받는 경우에는 ```public process(@RequestParam username)``` 처럼 @RequestParam 애노테이션을 사용하여 쉽게 주입받을 수 있고, 만약, 여러 파라미터를 객체로 한번에 주입받고 싶은 경우에는 ```public process(@ModelAttribute Member member)``` 처럼 그냥 한 번에 객체로 주입받을 수도 있음.
+> </br>
+> Spring이 내가 직접 만든 Member라는 클래스를 어떻게 알고 그 형식에 맞게 주입을 해줄 수 있는가?
+> </br>
+> 리플렉션을 통해 메서드의 파라미터 형식을 미리 파악하고, 해당 클래스의 생성자로 객체를 생성한 후 setter 메서드를 통해 같은 이름으로 객체를 채워서 파라미터로 전달해주는 원리
+> </br>
+> 이외에도 다양한 애노테이션을 통해 JSON 형식으로 파라미터를 전달받거나 하는 등의 주입방식이 존재함
+
+2. Controller는 Model을 반환해줌
+- Controller에서 비즈니스 로직들을 처리한 이후에 DispatcherServlet에게 viewPath 와 JSP에 전달할 데이터를 반환해줘야 됨
+- 여러 방식이 존재하는데, 가장 기본적인 방식은 ModelAndView라는 Spring에서 사용하는 Model을 해당 Controller에서 생성한 이후에 ModelAndView 객체에 viewPath 와 JSP에 전달할 Object를 담아서 해당 ModelAndView 객체를 반환해주는 것이 기본
+- ```ModelAndView("save-result")``` 처럼 생성자 파라미터로 viewPath를 전달하고
+- ```mv.addObject("members", members)``` 처럼 addObject 메서드를 사용해서 Object를 담을 수 있음
+- 사실 굳이 ModelAndView를 반환하지 않고, viewPath만 문자열 형식으로 반환하거나, 아무 것도 반환하지 않거나, 나만의 클래스를 반환해도 Adapter가 알아서 최대한 데이터나 viewPath를 추출해올 수도 있음
+
+> 반환하는 타입이 다른데 어떻게 그에 맞춰서 처리가 되는가?
+> </br>
+> Adapter 내부의 ReturnValueHandler가 반환 타입이 String인지, ModelAndView인지, 다른 객체인지 등에 맞춰서 처리를 해줌. 하지만 웬만하면 ModelAndView 객체를 생성해서 그 안에 담고 반환해주는 방식이 추천됨
+
+> ViewResolver
+> </br>
+> Controller에서 viewPath를 반환해줄 때 view의 논리주소를 반환해주는 경우에는 이를 물리주소로 변환해줘야 하는데, 어떤 패턴으로 물리주소로 변환할지를 미리 작성해줘야 됨. application.properties 내부에 ```spring.mvc.view.prefix=/WEB-INF/views/``` ```spring.mvc.view.suffix=.jsp``` 이런식으로 패턴을 미리 알려주면 처리 가능
+
+<SpringMemberSaveController 코드>
+```java
+@Controller
+public class SpringMemberSaveControllerV1 {
+
+    MemberRepository memberRepository = MemberRepository.getInstance();
+
+    @RequestMapping("/springmvc/v1/members/save")
+    public ModelAndView process(HttpServletRequest request, HttpServletResponse response) {
+
+        String username = request.getParameter("username");
+        int age = Integer.parseInt(request.getParameter("age"));
+
+        Member member = new Member(username, age);
+        memberRepository.save(member);
+
+        ModelAndView mv = new ModelAndView("save-result");
+        mv.addObject("member", member);
+
+        return mv;
+
+    }
+}
+```
