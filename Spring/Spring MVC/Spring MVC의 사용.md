@@ -1100,3 +1100,95 @@ public class SpringMemberSaveControllerV1 {
     }
 }
 ```
+
+### Spring MVC 통합 및 실무방식
+> @RequestMapping 애노테이션은 메서드 단위로 등록이 가능하기 때문에, 일반적으로는 하나의 Controller 안에서 여러 개의 메서드를 만들어두고 각각의 메서드마다 @RequestMapping 애노테이션을 붙여 메서드를 mapping 해줌
+
+<통합 Controller 코드>
+```java
+@Controller
+@RequestMapping("/springmvc/v2/members")
+public class SpringMemberControllerV2 {
+
+    MemberRepository memberRepository = MemberRepository.getInstance();
+
+    @RequestMapping("/new-form")
+    public ModelAndView newForm() {
+        return new ModelAndView("new-form");
+    }
+
+    @RequestMapping("/save")
+    public ModelAndView save(HttpServletRequest request, HttpServletResponse response) {
+        String username = request.getParameter("username");
+        int age = Integer.parseInt(request.getParameter("age"));
+
+        Member member = new Member(username, age);
+        memberRepository.save(member);
+
+        ModelAndView mv = new ModelAndView("save-result");
+        mv.addObject("member", member);
+
+        return mv;
+    }
+
+    @RequestMapping
+    public ModelAndView members() {
+        List<Member> members = memberRepository.findAll();
+
+        ModelAndView mv = new ModelAndView("members");
+        mv.addObject("members", members);
+
+        return mv;
+    }
+}
+```
+- 여러 개의 메서드마다 @RequestMapping 애노테이션으로 각각의 URL마다 다른 메서드를 mapping 해줄 수 있음
+- 각각의 메서드마다 중복되는 URL 일부는 Controller 클래스 레벨에서 @RequestMapping("/springmvc/v2/members")를 작성해서 중복을 제거할 수 있음
+
+> 위의 방법은 편리해보이지만 앞서 우리가 직접 제작한 MVC 모델의 v3 버전이랑 비슷하게 각각의 메서드마다 ModelAndView를 직접 생성해서 반환해준다는 단점이 있음. 그래서 일반적으로 실무에서는 MVC 모델의 v4 버전처럼 파라미터로 model 객체를 넘겨주고, 그 객체 안에 필요한 데이터를 담기만 하고, return은 viewname만 반환해주는 방식을 사용함
+
+```java
+@Controller
+@RequestMapping("/springmvc/v3/members")
+public class SpringMemberControllerV3 {
+
+    MemberRepository memberRepository = MemberRepository.getInstance();
+
+//    @RequestMapping(value = "/new-form", method = RequestMethod.GET)
+    @GetMapping("/new-form")
+    public String newForm() {
+        return "new-form";
+    }
+
+//    @RequestMapping(value = "/save", method = RequestMethod.POST)
+    @PostMapping("/save")
+    public String save(
+            @RequestParam("username") String username,
+            @RequestParam("age") int age,
+            Model model) {
+
+        Member member = new Member(username, age);
+        memberRepository.save(member);
+
+        model.addAttribute("member", member);
+        return "save-result";
+    }
+
+//    @RequestMapping(method = RequestMethod.GET)
+    @GetMapping
+    public String members(Model model) {
+
+        List<Member> members = memberRepository.findAll();
+
+        model.addAttribute("members", members);
+        return "members";
+
+    }
+}
+```
+- 메서드들 모두 String 형식의 viewname만 반환을 해주고, JSP에 전달할 데이터는 파라미터로 전달된 Model model 객체 안에 넣어줌
+- 최종적으로는 Adapter가 model 안의 값들과, viewname을 ModelAndView에 넣어서 dispatcherServlet에 전달해줌
+- 어떤 타입으로 return 하는 지에 따라 Adapter 안에서 처리하는 주체가 달라짐
+- Spring에서는 쿼리파라미터를 직접 꺼내서 1대1로 매칭해서 메서드의 파라미터로 전달해주는 기능이 존재하고, @RequestParam 애노테이션으로 그 기능을 사용할 수 있음
+- Client의 요청의 METHOD에 따라 호출하는 메서드를 구분할 수 있는데, @RequestMapping 애노테이션의 method 필드 안에 method타입을 넣어줌으로써 구분 가능함
+- @RequestMapping(value = "/save", method = RequestMethod.POST) 와 @PostMapping("/save") 는 정확히 동일한 코드
