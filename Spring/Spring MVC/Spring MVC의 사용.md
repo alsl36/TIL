@@ -1192,3 +1192,140 @@ public class SpringMemberControllerV3 {
 - Spring에서는 쿼리파라미터를 직접 꺼내서 1대1로 매칭해서 메서드의 파라미터로 전달해주는 기능이 존재하고, @RequestParam 애노테이션으로 그 기능을 사용할 수 있음
 - Client의 요청의 METHOD에 따라 호출하는 메서드를 구분할 수 있는데, @RequestMapping 애노테이션의 method 필드 안에 method타입을 넣어줌으로써 구분 가능함
 - @RequestMapping(value = "/save", method = RequestMethod.POST) 와 @PostMapping("/save") 는 정확히 동일한 코드
+
+
+## Spring MVC - 기본 기능
+> Spring MVC에서 지원하는 기능들을 하나씩 살펴보자
+
+### 참고 - logging 알아보기
+> 실무에서는 디버깅을 하거나 코드 확인 등을 할 때 system.out.println()을 사용하지 않음. logging 라이브러리를 사용해서 출력을 하는데, Spring은 기본적으로 SLF4J, Logback 라이브러리를 포함함
+
+```java
+@RestController
+public class LogTestController {
+    
+    private final Logger log = LoggerFactory.getLogger(getClass());
+
+    @RequestMapping("/log-test")
+    public String logTest() {
+        String name = "Spring";
+        System.out.println("name = " + name);
+
+        log.trace("trace log={}", name);
+        log.debug("debug log={}", name);
+        log.info("info log={}", name);
+        log.warn("warn log={}", name);
+        log.error("error log={}", name);
+
+        return "ok";
+    }
+}
+```
+- Logger log = LoggerFactory.getLogger(getClass()) 을 통해 log를 미리 선언해둠
+- log.trace(), log.debug(), log.info() ... log 각각의 타입을 바꿔서 로그를 출력할 수 있음
+
+> <logging의 장점>
+> - 단순히 문자를 출력하는 것을 넘어서 시간, 로그레벨, 프로세스ID, 쓰레드 명, 클래스 명 등을 같이 알려줌
+> - 출력되는 로그의 레벨을 조정할 수 있어서 개발 서버에서는 debug 레벨 이상으로 출력하고, 운영 서버에서는 info 레벨 이상으로만 출력하도록 차등을 줄 수 있음
+> - LEVEL: `TRACE > DEBUG > INFO > WARN > ERROR`
+> - 콘솔에만 출력하는 것을 넘어서 특정 파일에 기록하는 등의 추가 기능을 지원함
+> - 성능도 일반 System.out보다 몇배는 더 좋음
+
+<로그 레벨 설정>
+<application.properties>
+```
+logging.level.root=info
+#hello.springmvc 패키지와 그 하위 로그 레벨 설정
+logging.level.hello.springmvc=debug
+```
+- 어느 레벨 이상으로만 로그를 보여줄 지를 미리 설정할 수 있음
+
+> **올바른 로그 사용법**
+> </br>
+> `log.debug("data="+data)`
+> 로그 출력 레벨을 info로 설정해도 해당 코드에 있는 "data="+data가 실제 실행이 되어 버림. 결과적으로 문자 더하기 연산이 발생함.
+> </br>
+> `log.debug("data={}", data)`
+> 로그 출력 레벨을 info로 설정하면 아무일도 발생하지 않음. 따라서 앞과 같은 의미없는 연산이 발생하지 않음.
+
+
+### 요청 매핑
+
+1.
+```java
+@RestController
+public class MappingController {
+
+    private Logger log = LoggerFactory.getLogger(getClass());
+```
+- @RestController : 일반적으로 사용하는 @Controller는 핸들러에서 문자열을 return하면 해당 문자열을 viewPath로 인식하지만, @RestController의 핸들러에서는 return된 문자열을 http body에 넣어서 그대로 화면에 출력해줌
+
+2.
+```java
+    @RequestMapping("/hello-basic")
+    public String helloBasic() {
+        log.info("helloBasic");
+        return "ok";
+    }
+```
+- @RequestMapping("") : 이 애노테이션 안에 적힌 URI로 요청이 오면 해당 메서드를 호출함
+
+```java
+@RequestMapping(value = "/mapping-get-v1", method = RequestMethod.GET)
+    public String mappingGetV1() {
+        log.info("mappingGetV1");
+        return "ok";
+    }
+```
+- method = RequestMethod.GET : 2번의 경우에는 request method와 관계없이 모두 해당 핸들러를 호출한 반면, method 필드에 유형을 직접 정의해주면, 해당 method로 요청이 온 경우에만 핸들러를 호출함
+
+4.
+```java
+@GetMapping(value = "/mapping-get-v2")
+    public String mappingGetV2() {
+        log.info("mappingGetV2");
+        return "ok";
+    }
+```
+- @RequestMapping(method=RequestMethod.GET) 을 축약해서 @GetMapping으로 사용할 수 있음. 이외에도 @PostMapping, @PutMapping 등과 같이 각각의 method 타입 별로 애노테이션 존재
+
+5. 
+```java
+@GetMapping("/mapping/{userId}")
+    public String mappingPath(@PathVariable("userId") String data) {
+        log.info("mappingPath userId={}", data);
+        return "ok";
+    }
+```
+- 최근에는 쿼리파라미터(~~~?userId=userA) 처럼 사용하는 형태 대신 url에 담아서 파라미터를 전달하는 방식(PathVariable, 경로변수)이 많이 사용되는데, 위의 방식으로 해당 파라미터를 꺼내올 수 있음
+- PathVariable의 변수 명과 핸들러에서 받아오는 변수의 이름이 동일한 경우 ("userId") 이부분을 생략할 수 있음
+
+6.
+```java
+@GetMapping("/mapping/users/{userId}/orders/{orderId}")
+    public String mappingPath(@PathVariable String userId, @PathVariable String orderId) {
+        log.info("mappingPath userId={}, orderId={}", userId, orderId);
+        return "ok";
+    }
+```
+- PathVariable이 여러 개인 경우에도 위의 핸들러처럼 각각 받아올 수 있음
+
+7.
+```java
+@GetMapping(value = "/mapping-param", params = "mode=debug")
+    public String mappingParam() {
+        log.info("mappingParam");
+        return "ok";
+    }
+```
+- @GetMapping 애노테이션의 params 필드를 통해 쿼리 파라미터로 mode 키값의 value값이 debug인 경우에만 이 핸들러를 호출하도록 세부적으로 매핑 가능
+
+8.
+```java
+@GetMapping(value = "/mapping-header", headers = "mode=debug")
+    public String mappingHeader() {
+        log.info("mappingHeader");
+        return "ok";
+    }
+```
+- headers 필드를 통해 Request의 header에 mode 필드 안에 debug라는 값이 있는 경우에만 이 핸들러를 호출하도록 세부적으로 매핑 가능
