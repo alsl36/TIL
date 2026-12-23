@@ -1329,3 +1329,94 @@ public class MappingController {
     }
 ```
 - headers 필드를 통해 Request의 header에 mode 필드 안에 debug라는 값이 있는 경우에만 이 핸들러를 호출하도록 세부적으로 매핑 가능
+
+
+### HTTP 요청 - 기본, 헤더 조회
+> Spring은 Client의 Request가 들어올 때, 이를 Handler에서 편리하게 파라미터로 꺼내쓸 수 있도록 알아서 파라미터로 잘 넣어줌
+
+```java
+@RequestMapping("/headers")
+    public String headers(HttpServletRequest request,
+                          HttpServletResponse response,
+                          HttpMethod httpMethod,
+                          Locale locale,
+                          @RequestHeader MultiValueMap<String, String> headerMap,
+                          @RequestHeader("host") String host,
+                          @CookieValue(value = "myCookie", required = false) String cookie) {
+```
+- 이처럼 HttpServletRequest 와 Response를 그대로 꺼내올 수도 있음
+- HttpMethod, Locale 등의 Header 정보를 직접 꺼내올 수도 있음
+- @RequestHeader 애노테이션을 붙여주면 Header 값들을 전부 Map으로 꺼낼 수도 있고, 특정 필드 값을 직접 꺼내올 수도 있음
+- @CookieValue 애노테이션은 Cookie 값만 직접 꺼내오는 애노테이션
+- 이외에도 수많은 파라미터를 유연하게 제공함
+- <mark>이렇게 많은 파라미터를 자동으로 넣어주는 것이 가능한 이유는 adapter가 존재하기 때문</mark>
+
+### HTTP 요청 파라미터 - 쿼리 파라미터, HTML Form
+
+> Client가 Server에 데이터를 직접 전달하는 방식에는 2가지 방식이 존재함. 첫 번째가 쿼리 파라미터 및 HTML Form(POST 요청)으로 전달하는 방식으로 /url?username=hello&age=20 이런 꼴이거나, Form에서 입력하는 경우 POST 요청으로 메세지 body에 쿼리 파라미터처럼 데이터를 전달함. 이 두 방식은 거의 유사하고, 파라미터를 꺼내오는 방법 역시 동일함. 두 번째 방법은 HTTP message body에 데이터를 직접 담아서 요청하는 경우로 주로 JSON 형식으로 전달함. POST, PUT, PATCH 등의 method에서 사용할 수 있음
+
+1. @RequestParm 애노테이션을 사용하자
+
+```java
+@ResponseBody
+    @RequestMapping("/request-param-v2")
+    public String requestParamV2(@RequestParam("username") String memberName,
+                                 @RequestParam("age") int memberAge) {
+
+        log.info("username={}, age={}", memberName, memberAge);
+        return "ok";
+    }
+```
+- 기본꼴은 이렇게 **@RequestParam("파라미터이름") 변수타입 변수명** 형태로 쿼리 파라미터를 받아올 수 있음
+- 만약 파라미터이름과 변수명이 같다면 ("파라미터이름") 이 부분을 생략할 수 있음
+- 추가로 변수타입이 String, int, Integer 등의 단순 타입이면 @RequestParam 애노테이션도 생략 가능
+- <mark>일반적으로 파라미터 이름 부분만 생략함. 애노테이션까지 생략하면 오히려 헷갈림</mark>
+
+2. @RequestParam 애노테이션의 required 필드
+
+```java
+@ResponseBody
+    @RequestMapping("/request-param-required")
+    public String requestParamRequired(
+            @RequestParam(required = true) String username,
+            @RequestParam(required = false) Integer age) {
+
+        log.info("username={}, age={}", username, age);
+        return "ok";
+    }
+```
+- @RequestParam 애노테이션의 required 필드는 디폴트 값으로 true를 가짐
+- required = ture 이면 쿼리 파라미터로 해당 값이 넘어오지 않은 경우 bad request error를 발생시킴
+- required = false 이면 쿼리 파라미터로 해당 값이 넘오오지 않아도 null을 입력하여 정상적으로 핸들러 실행함
+- defaultValue 필드를 추가로 사용하여 쿼리 파라미터로 값이 넘어오지 않은 경우 디폴트 값으로 사용할 변수 값을 미리 지정해놓을 수도 있음
+- 주의 : 쿼리 파라미터로 ?username=  처럼 빈 칸으로 전달된 경우, null이 아닌 "" 빈 문자열로 인식을 하기 때문에 required 조건을 통과할 수 있음
+
+3. Map 형식으로 모든 쿼리 파라미터를 한 번에 가져오기
+
+```java
+@ResponseBody
+    @RequestMapping("/request-param-map")
+    public String requestParamMap(@RequestParam Map<String, Object> paramMap) {
+
+        log.info("username={}, age={}", paramMap.get("username"), paramMap.get("age"));
+        return "ok";
+    }
+```
+- @RequestParam 애노테이션으로 받는 변수의 타입을 Map 형식으로 지정하면, 쿼리 파라미터 값들이 전부 이 Map 안에 key 와 value 값으로 담김
+
+4. @ModelAttribute 애노테이션을 사용하자
+> 보통 쿼리 파라미터 값을 가져온 이후에 새로운 객체를 만들어서 그 안에 쿼리 파라미터로 가져온 값을 넣어주는 경우가 대부분임. 이를 한번에 수행해주는 기능을 Spring이 제공함
+
+```java
+@ResponseBody
+    @RequestMapping("/model-attribute-v1")
+    public String modelAttributeV1(@ModelAttribute HelloData helloData) {
+
+        log.info("username={}, age={}", helloData.getUsername(), helloData.getAge());
+        return "ok";
+    }
+```
+- @ModelAttribute 애노테이션을 사용하면 뒤에 오는 새로운 객체 안에 쿼리 파라미터로 전달받은 값을 넣어서 핸들러에 전달함
+- HelloData 클래스의 Setter 를 호출해서 객체를 생성함. 즉, setUsername, setAge 메서드를 호출하는 것
+- 만약 Setter가 없거나, 필드명이 다른 경우 오류가 발생함
+- @ModelAttribute 애노테이션도 생략 가능하지만 웬만하면 생략하지 말자
