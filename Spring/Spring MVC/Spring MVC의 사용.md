@@ -1420,3 +1420,57 @@ public class MappingController {
 - HelloData 클래스의 Setter 를 호출해서 객체를 생성함. 즉, setUsername, setAge 메서드를 호출하는 것
 - 만약 Setter가 없거나, 필드명이 다른 경우 오류가 발생함
 - @ModelAttribute 애노테이션도 생략 가능하지만 웬만하면 생략하지 말자
+
+
+### HTTP 요청 메세지 - 단순 텍스트, JSON
+> 쿼리 파라미터와 Form으로 전달되는 데이터는 앞서 살펴본 요청 파라미터 처리 방식으로 처리가 가능하지만, HTTP Body에 담겨져 오는 단순 텍스트 및 JSON 같은 요청 메세지들은 다른 방식으로 처리를 해줘야 함
+
+1. Servlet에서 inpustream 처리 하듯이 request와 response 받아오기
+
+```java
+@PostMapping("/request-body-string-v1")
+    public void requestBodyString(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        ServletInputStream inputStream = request.getInputStream();
+        String messageBody = StreamUtils.copyToString(inputStream, StandardCharsets.UTF_8);
+
+        log.info("messageBody={}", messageBody);
+
+        response.getWriter().write("ok");
+    }
+```
+- ServletInputStream 객체로 body에 담겨져 오는 바이트 스트림을 읽어온 다음 원하는 인코딩 방식으로 String 타입으로 전환
+- response.getWriter().write() 메서드로 응답 body에 들어갈 텍스트 넣어줌
+
+2. Spring에서 자동으로 InputStream 과 Writer 객체를 넣어줌
+
+```java
+@PostMapping("/request-body-string-v2")
+    public void requestBodyString(InputStream inputStream, Writer responseWriter) throws IOException {
+
+        String messageBody = StreamUtils.copyToString(inputStream, StandardCharsets.UTF_8);
+        log.info("messageBody={}", messageBody);
+        responseWriter.write("ok");
+    }
+```
+- 요청 body의 바이트 스트림을 꺼내오는 과정과 응답 메세지의 Writer를 가져오는 과정을 Spring이 알아서 처리 후 파라미터로 넣어줄 수 있음
+
+3. HttpEntity 사용
+
+```java
+@PostMapping("/request-body-string-v3")
+    public HttpEntity<String> requestBodyString(HttpEntity<String> httpEntity) throws IOException {
+
+        String messageBody = httpEntity.getBody();
+
+        log.info("messageBody={}", messageBody);
+
+        return new HttpEntity<>("ok");
+    }
+```
+- Spring에서는 Header 와 Body 정보를 편리하게 조회할 수 있는 HttpEntity 객체를 지원해줌
+- 즉, 앞서 바이트 스트림으로 읽어오고, 인코딩 방식을 결정하여 String 타입으로 전환하는 과정을 한번에 해결해주는 객체인 HttpEntity를 지원함
+- HttpEntity 객체가 직접 가져오고 변환하는 건 아니고, 그저 값을 담는 그릇인데, 이를 가져오고 변환해서 넣어주는 건 adapter에 있는 HttpMessageConverter가 그 과정을 수행하고 넣어줌
+
+4. 
+
+4. 
